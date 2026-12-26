@@ -51,7 +51,29 @@
   let games = [];
   try { games = JSON.parse(localStorage.games || '[]'); } catch (e) { /* none, then */ }
   const save = () => { localStorage.games = JSON.stringify(games); };
-  const myName = () => (native ? native.model() : (/Android[^;]*; ([^;)]+)/.exec(navigator.userAgent) || [])[1] || 'Browser');
+  // An iPad says it is a Mac: the fingers give it away.
+  const apple = /iPhone|iPad|iPod/.exec(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 ? ['iPad'] : null);
+  const myName = () => (native ? native.model() : apple ? apple[0] : (/Android[^;]*; ([^;)]+)/.exec(navigator.userAgent) || [])[1] || 'Browser');
+  if (apple) {
+    T.nocam = 'No camera: allow it for this page in the settings of iOS';
+    T.nomic = 'No microphone: allow it for this page in the settings of iOS';
+    // A page on the home screen keeps its own memory: what is paired in Safari is not there.
+    const standing = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    $('install').textContent = 'First tap Share, then "Add to Home Screen", and pair from the icon there.';
+    $('install').hidden = !!standing;
+  }
+
+  // The Android app keeps the screen on by itself; a page has to ask, and again each time it comes back.
+  let lock = null;
+  let wanted = false;
+  async function awake(on) {
+    wanted = on;
+    if (native) { native.awake(on); return; }
+    if (!on) { if (lock) lock.release().catch(() => {}); lock = null; return; }
+    try { lock = await navigator.wakeLock.request('screen'); } catch (e) { lock = null; }
+    if (!wanted && lock) { lock.release().catch(() => {}); lock = null; }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && wanted) awake(true); });
 
   // ------------------------------------------------------------ first page
 
@@ -139,7 +161,7 @@
     $('home').hidden = true;
     $('phone').hidden = false;
     waiting(T.connecting);
-    if (native) native.awake(true);
+    awake(true);
     dial(now);
   }
 
@@ -147,7 +169,7 @@
   function close(why) {
     const me = now;
     now = null;
-    if (me) { hush(me); if (native) native.awake(false); }
+    if (me) { hush(me); awake(false); }
     list_ = null;
     wish = null;
     alone(null);
@@ -446,7 +468,12 @@
       ac.resume().then(ready, () => {});
     } catch (e) { console.warn(e); }
   }
-  document.addEventListener('pointerdown', () => { if (amp && amp.ac.state === 'suspended') amp.ac.resume().catch(() => {}); });
+  // Safari plays nothing until the page was touched, and stops again when it was away.
+  document.addEventListener('pointerdown', () => {
+    if (amp && amp.ac.state !== 'running') amp.ac.resume().catch(() => {});
+    for (const id of ['ear', 'pull', 'screen', 'remote']) { const el = $(id); if (el.srcObject && el.paused) el.play().catch(() => {}); }
+    if (bell && bell.ac.state !== 'running') bell.ac.resume().catch(() => {});
+  });
   // ------------------------------------------------------------ touch
 
   const view = $('screen');

@@ -79,6 +79,11 @@ the game open or closed (calls only, and the app has to be open to be called). N
 Android 8 or newer. **New:** it was used on one real phone so far, its latest changes only in a browser. Keep it in front
 during a call: Android silences the microphone of an app that is not. How it works: [docs/remote-design.md](docs/remote-design.md).
 
+**iPhone and iPad (new, not yet tried on one):** there is no app to install. Open <https://ltxq.github.io/OSS-Link/> in
+Safari, tap Share, then *Add to Home Screen*, and pair from the icon there. It needs iOS 17 or newer for calls from the
+app. Keep it on the screen: iOS stops a page that is not. The site is the `remote/web` folder, on the `gh-pages` branch
+(`git subtree push --prefix remote/web origin gh-pages`).
+
 `remote/web` is the app's page, `remote/android` the shell around it. `sh remote/android/build.sh` makes the APK with a JDK
 and the Android SDK (build-tools and one platform). Without `KEYSTORE` and `KEYPASS` it is signed with a key for tests and
 named so: a release can't be installed over that one. The page uses [PeerJS](https://github.com/peers/peerjs) (MIT) and
