@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="share_title">หน้าจอนี้กำลังแสดงในเกม</string>
+  <string name="share_text">เกมที่จับคู่กับ OSS Link เห็นหน้าจอนี้อยู่ แตะ หยุด เพื่อเลิก</string>
+  <string name="share_stop">หยุด</string>
+  <string name="hand_name">OSS Link: ควบคุมจากเกม</string>
+  <string name="hand_text">ให้เกม Minecraft ที่คุณจับคู่กับ OSS Link แตะและพิมพ์บนมือถือเครื่องนี้ได้ ทำงานเฉพาะตอนที่คุณแชร์หน้าจอจาก OSS Link เท่านั้น ถ้าคนแปลกหน้าบอกให้เปิด อย่าเปิด</string>
+</resources>

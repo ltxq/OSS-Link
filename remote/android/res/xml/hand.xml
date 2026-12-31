@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No events are asked for: it touches, and writes into the field that is being written in. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android" android:description="@string/hand_text"
+  android:accessibilityFeedbackType="feedbackGeneric" android:canPerformGestures="true" android:canRetrieveWindowContent="true" android:accessibilityFlags="flagInputMethodEditor" />

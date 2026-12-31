@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="share_title">Your screen is shown in the game</string>
+  <string name="share_text">The game you paired with OSS Link sees this phone. Tap Stop to end it.</string>
+  <string name="share_stop">Stop</string>
+  <string name="hand_name">OSS Link: control from the game</string>
+  <string name="hand_text">Lets the Minecraft game you paired with OSS Link touch and type on this phone. It works only while you share your screen from OSS Link, and never by itself. If a stranger tells you to switch this on, leave it off.</string>
+</resources>

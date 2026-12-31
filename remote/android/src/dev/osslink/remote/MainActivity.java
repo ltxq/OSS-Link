@@ -3,16 +3,22 @@ package dev.osslink.remote;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.projection.MediaProjectionConfig;
+import android.media.projection.MediaProjectionManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.Settings;
+import android.util.Base64;
 import android.view.Display;
 import android.view.View;
 import android.view.WindowInsets;
@@ -31,6 +37,8 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Shows the page in assets (remote/web) and gives it what a page can't do by itself. */
 public final class MainActivity extends Activity {
@@ -87,6 +95,9 @@ public final class MainActivity extends Activity {
       }
 
       this.setContentView(around);
+      // While the screen is shared this page works on although nobody sees it.
+      this.web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+      ShareService.sink = this.sink;
       this.fast();
       if (Build.VERSION.SDK_INT >= 33) {
          this.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::back);
@@ -185,6 +196,8 @@ public final class MainActivity extends Activity {
       this.asking = false;
       if (code == ASKED && r != null) {
          this.grant(r);
+      } else if (code == TOLD) {
+         this.share();
       }
 
       while (!this.asking && !this.next.isEmpty()) {
@@ -229,6 +242,119 @@ public final class MainActivity extends Activity {
       }
    }
 
+   // ------------------------------------------------------------ this phone's screen, in the game
+
+   private static final int SHARED = 2;
+   private static final int TOLD = 3;
+   /** Pictures on their way into the page: if there are more, it does not keep up. */
+   private static final int MOST = 6;
+   private final Handler main = new Handler(android.os.Looper.getMainLooper());
+   private final AtomicInteger under = new AtomicInteger();
+   private final AtomicBoolean lost = new AtomicBoolean();
+   private final Runnable tick = this::tick;
+   private final ShareService.Sink sink = new ShareService.Sink() {
+      @Override
+      public void picture(byte[] data, boolean key, long ms) {
+         MainActivity.this.picture(data, key, ms);
+      }
+
+      @Override
+      public void sharing(boolean on) {
+         MainActivity.this.runOnUiThread(() -> MainActivity.this.sharing(on));
+      }
+
+      @Override
+      public void typing(boolean on) {
+         MainActivity.this.runOnUiThread(() -> {
+            if (!MainActivity.this.isDestroyed() && ShareService.on()) {
+               MainActivity.this.web.evaluateJavascript("ossShare.typing(" + on + ")", null);
+            }
+         });
+      }
+   };
+
+   private void picture(byte[] data, boolean key, long ms) {
+      if (key) {
+         this.lost.set(false);
+      } else if (this.lost.get()) {
+         return;
+      }
+
+      if (this.under.get() >= MOST) {
+         // Each one builds on the one before: from here on only a whole one helps.
+         this.lost.set(true);
+         ShareService.whole();
+         return;
+      }
+
+      this.under.incrementAndGet();
+      String js = "ossShare.picture('" + Base64.encodeToString(data, Base64.NO_WRAP) + "'," + key + "," + ms + ")";
+      this.runOnUiThread(() -> {
+         if (this.isDestroyed()) {
+            this.under.decrementAndGet();
+         } else {
+            this.web.evaluateJavascript(js, x -> this.under.decrementAndGet());
+         }
+      });
+   }
+
+   private void sharing(boolean on) {
+      if (this.isDestroyed()) {
+         return;
+      }
+
+      this.under.set(0);
+      this.lost.set(false);
+      this.web.evaluateJavascript("window.ossShare&&ossShare.state(" + on + "," + HandService.on() + ")", null);
+      this.main.removeCallbacks(this.tick);
+      if (on) {
+         this.main.postDelayed(this.tick, 3000L);
+      }
+   }
+
+   /** The clocks of a page that nobody sees run slowly; the line must not be taken for dead. */
+   private void tick() {
+      if (ShareService.on() && !this.isDestroyed()) {
+         this.web.evaluateJavascript("ossShare.tick()", null);
+         this.main.postDelayed(this.tick, 3000L);
+      }
+   }
+
+   private void share() {
+      if (ShareService.on()) {
+         return;
+      }
+
+      if (Build.VERSION.SDK_INT >= 33 && !this.asking && this.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+         && !this.getPreferences(MODE_PRIVATE).getBoolean("told", false)) {
+         // For the sign with the button to stop. Without it Android still shows a sign of its own.
+         this.getPreferences(MODE_PRIVATE).edit().putBoolean("told", true).apply();
+         this.asking = true;
+         this.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, TOLD);
+         return;
+      }
+
+      MediaProjectionManager m = this.getSystemService(MediaProjectionManager.class);
+      // All of the screen: with a single app the finger would touch somewhere else.
+      this.startActivityForResult(Build.VERSION.SDK_INT >= 34 ? m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay()) : m.createScreenCaptureIntent(), SHARED);
+   }
+
+   @Override
+   protected void onActivityResult(int code, int result, Intent data) {
+      super.onActivityResult(code, result, data);
+      if (code == SHARED && result == RESULT_OK && data != null) {
+         ShareService.start(this, result, data);
+         // What is to be seen is the phone, not this app.
+         this.main.postDelayed(() -> this.moveTaskToBack(true), 700L);
+      }
+   }
+
+   @Override
+   protected void onResume() {
+      super.onResume();
+      this.web.evaluateJavascript("window.ossShare&&ossShare.state(" + ShareService.on() + "," + HandService.on() + ")", null);
+   }
+
    // ------------------------------------------------------------ the back button
 
    /** On the phone of the game first; the app is left only from its first page. */
@@ -251,6 +377,12 @@ public final class MainActivity extends Activity {
       this.speaker(false);
       this.ring(false);
       this.wifi(false);
+      this.main.removeCallbacks(this.tick);
+      if (ShareService.sink == this.sink) {
+         ShareService.sink = null;
+         ShareService.stop();
+      }
+
       this.web.destroy();
       super.onDestroy();
    }
@@ -392,6 +524,63 @@ public final class MainActivity extends Activity {
                MainActivity.this.ring(on);
             }
          });
+      }
+
+      /** Asks Android, which asks the owner. */
+      @JavascriptInterface
+      public void share(boolean on) {
+         if (on) {
+            MainActivity.this.runOnUiThread(MainActivity.this::share);
+         } else {
+            ShareService.stop();
+         }
+      }
+
+      /** To the switch that lets the game touch this phone: only its owner can move it. */
+      @JavascriptInterface
+      public void allowHand() {
+         MainActivity.this.runOnUiThread(() -> MainActivity.this.startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+      }
+
+      /** Android keeps that switch grey for an app that did not come from a store, until it is allowed here. */
+      @JavascriptInterface
+      public void appInfo() {
+         MainActivity.this.runOnUiThread(() -> MainActivity.this.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", MainActivity.this.getPackageName(), null))));
+      }
+
+      @JavascriptInterface
+      public void shareWhole() {
+         ShareService.whole();
+      }
+
+      @JavascriptInterface
+      public void shareBits(int bits) {
+         ShareService.bits(bits);
+      }
+
+      @JavascriptInterface
+      public void shareWatched(boolean on) {
+         ShareService.watched(on);
+      }
+
+      @JavascriptInterface
+      public void handTouch(String kind, float x, float y) {
+         HandService.touch(kind, x, y);
+      }
+
+      @JavascriptInterface
+      public void handWheel(float x, float y, float by) {
+         HandService.wheel(x, y, by);
+      }
+
+      @JavascriptInterface
+      public void handKey(String key) {
+         HandService.press(key);
+      }
+
+      @JavascriptInterface
+      public void handText(String text) {
+         HandService.write(text);
       }
 
       @JavascriptInterface

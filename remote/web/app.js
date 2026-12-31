@@ -10,7 +10,7 @@
     late: 'That code is too old or was used already. Make a new one in the game.', forgotten: 'The game has removed this phone. Pair it again.', key: 'The game and this phone could not confirm each other. Pair again.', off: 'Real Phone is switched off in the game', taken: 'Another phone took over',
     nocam: 'No camera: look at the permissions of OSS Link in the settings of Android', nomic: 'No microphone: look at the permissions of OSS Link in the settings of Android', noscan: 'This device cannot scan: enter the code instead', talk: 'Talk here', talking: 'Talking here', cam: 'Real camera', camming: 'Real camera off', flip: 'Flip', live: 'Camera on: they see you',
     calls: 'Calls', viagame: 'Call your friends from here, also while the game is running.', line: 'Taking over from the game…', ingame: 'The phone of the game is in a call', offline: 'Connecting…', online: 'The game is closed. Call your friends from here; keep the app open to be called.', busyid: 'The phone of the game is in use elsewhere', nobody: 'No contacts yet. Add them on the phone in the game.', video: 'Video', voice: 'Call', answer: 'Answer', decline: 'Decline', end: 'End', mute: 'Mute', muted: 'Muted', face: 'Camera', faceoff: 'Camera off', outgoing: 'calling…', ringing: 'Incoming call', ringingv: 'Incoming video call', stranger: ' has a new key nobody knows yet. Check it in the game first.',
-    ended: { offline: 'Not available right now', busy: 'Busy', decline: 'Declined', ice: 'This network does not let you two connect', error: 'The call failed' }, noed: 'WebView on this phone is too old to call by itself: update Android System WebView',
+    ended: { offline: 'Not available right now', busy: 'Busy', decline: 'Declined', ice: 'This network does not let you two connect', error: 'The call failed' }, here: 'Online', away: 'Offline', noed: 'WebView on this phone is too old to call by itself: update Android System WebView',
     plain: 'This phone uses a call server without encryption. The app needs one with https.',
     nogame: 'The game was not found. To call without it, switch on Calls from the App under Real Phone and connect once.',
   };
@@ -169,7 +169,7 @@
   function close(why) {
     const me = now;
     now = null;
-    if (me) { hush(me); awake(false); }
+    if (me) { hush(me); awake(false); ossShare.over(); }
     list_ = null;
     wish = null;
     alone(null);
@@ -184,6 +184,7 @@
     clearTimeout(me.timer);
     clearInterval(me.beat);
     me.ok = false;
+    ossShare.line(null);
     stopMic(); stopCam();
     calling({ s: 'idle' });
     typing(false);
@@ -204,8 +205,32 @@
     me.tries++;
     waiting(me.tries > 1 ? me.game.secret || me.game.calls ? T.searching : T.nogame : T.connecting);
     clearTimeout(me.timer);
-    me.timer = setTimeout(() => dial(me), Math.min(15000, 500 * 2 ** me.tries));
+    me.timer = setTimeout(() => dial(me), Math.min(8000, 500 * 2 ** me.tries));
   }
+
+  /**
+   * The app is looked at again, or the network is back. What was begun before that waits for lines that are long dead, and the
+   * pauses between the tries have grown meanwhile: so from the beginning, and now.
+   */
+  function wake() {
+    const me = now;
+    if (!me || document.hidden) return;
+    if (me.ok) {
+      // It may still stand, or only look like it.
+      const before = me.seen;
+      send({ t: 'beat', at: performance.now() });
+      setTimeout(() => { if (now === me && me.ok && me.seen === before) { me.tries = 0; again(me); } }, 2500);
+      return;
+    }
+    if (me.peer && Date.now() - me.began < 4000) return;
+    hush(me);
+    me.tries = 0;
+    waiting(T.connecting);
+    dial(me);
+  }
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('online', wake);
 
   function dial(me) {
     // Two phones with one name don't go: the game gets it back when nobody is talking.
@@ -214,7 +239,9 @@
     if (h.secure === false && location.protocol === 'https:') { close(T.plain); return; }
     const p = me.peer = new Peer({ ...h, key: 'peerjs', config: { iceServers: STUN }, debug: 0 });
     const mine = () => now === me && me.peer === p;
-    me.timer = setTimeout(() => { if (mine() && !me.ok) again(me); }, 20000);
+    me.began = Date.now();
+    // The server answers soon or not at all; the way to the game may take longer.
+    me.timer = setTimeout(() => { if (mine() && !me.ok) again(me); }, 10000);
     p.on('error', (e) => {
       if (!mine() || me.ok) return;
       // The game is closed. If it allowed that, calls work without it; meanwhile we look now and then whether it is back.
@@ -223,6 +250,8 @@
     });
     p.on('open', () => {
       if (!mine()) return;
+      clearTimeout(me.timer);
+      me.timer = setTimeout(() => { if (mine() && !me.ok) again(me); }, 20000);
       const conn = me.conn = p.connect(me.game.peer, { serialization: 'json', reliable: true });
       // Until both have shown who they are, one after the other: what comes right behind the "ok" must not overtake it.
       let turn = Promise.resolve();
@@ -264,6 +293,7 @@
         // In a call of our own the game waits for its number until that is over.
         if (calls.on() && calls.state().s !== 'idle') { line = { on: true }; me.conn.send({ t: 'line', on: true }); } else { line = null; alone(null); }
         me.ok = true;
+        ossShare.line(me, send);
         if (list_) $('callnet').textContent = T.viagame;
         dialLooks();
         grant();
@@ -279,6 +309,7 @@
       return;
     }
     me.seen = performance.now();
+    if (ossShare.heard(d)) return;
     switch (d.t) {
       case 'sdp': await join(me, d.d); break;
       case 'ice': if (me.pc && me.pc.remoteDescription) me.pc.addIceCandidate(d.c || undefined).catch(() => {}); else me.early.push(d.c); break;
@@ -291,6 +322,7 @@
         if (!g.calls) hideCalls(); else if (list_) people(g.calls);
         dialLooks();
         break;
+      case 'there': if (d.c && typeof d.c === 'object') { gameSees = d.c; seen(); } break;
       case 'line': lent(d.on); break;
       case 'home': close(); break;
       case 'mic': if (!d.on) stopMic(); break;
@@ -440,6 +472,7 @@
     await pc.setLocalDescription();
     send({ t: 'sdp', d: pc.localDescription.toJSON() });
     for (const c of me.early.splice(0)) pc.addIceCandidate(c || undefined).catch(() => {});
+    if (now === me && me.pc === pc) ossShare.ready();
   }
 
   // ------------------------------------------------------------ how loud
@@ -561,6 +594,26 @@
     $('calls').hidden = false;
   }
   function hideCalls() { list_ = null; wish = null; clearTimeout(knocks); if (!calls.on()) $('calls').hidden = true; }
+
+  // Who is online: seen by ourselves while we have the line, else by the game, which is asked as long as the list is shown.
+  let gameSees = {};
+  function seen() {
+    for (const row of $('people').children) {
+      const yes = calls.on() ? calls.there(row.dataset.id) : now && now.ok ? gameSees[row.dataset.id] : undefined;
+      const says = row.querySelector('small');
+      if (!says) continue;
+      row.className = 'person' + (yes === true ? ' here' : yes === false ? ' away' : '');
+      says.textContent = yes === true ? T.here : yes === false ? T.away : '';
+    }
+  }
+  let askGame = 0;
+  setInterval(() => {
+    const shown = !$('calls').hidden && !document.hidden;
+    calls.watch(shown);
+    if (shown && !calls.on() && --askGame < 0) { askGame = 4; send({ t: 'friends' }); }
+    if (!shown) askGame = 0;
+    if (shown) seen();
+  }, 1000);
   /** Out of the list, to where it was opened. */
   function leaveCalls() { if (list_ === 'phone' && now && now.ok) hideCalls(); else close(); }
   function dialLooks() { $('dial').hidden = !(now && now.ok && now.game.calls && call.s === 'idle'); }
@@ -655,8 +708,11 @@
     const all = c.contacts.map((x) => {
       const row = document.createElement('div');
       row.className = 'person';
+      row.dataset.id = x.id;
       const name = document.createElement('span');
-      name.textContent = x.name;
+      const who = document.createElement('b');
+      who.textContent = x.name;
+      name.append(who, document.createElement('small'));
       const button = (label, video) => {
         const b = document.createElement('button');
         b.textContent = label;
@@ -668,10 +724,12 @@
     });
     $('people').replaceChildren(...all);
     if (!all.length) $('people').textContent = T.nobody;
+    seen();
   }
 
   calls.listen((e) => {
     if (e.t === 'net') { $('callnet').textContent = e.s === 'online' ? T.online : e.s === 'idtaken' ? T.busyid : T.offline; grant(); }
+    else if (e.t === 'there') seen();
     else if (e.t === 'save') save();
     else if (e.t === 'stranger') $('callnet').textContent = e.name + T.stranger;
     else if (e.t === 'nomic') $('whosays').textContent = T.nomic;
@@ -755,6 +813,7 @@
   /** The phone's own back button. Says whether there was something to go back from. */
   window.goBack = () => {
     if (!$('scanner').hidden) { noScan(); return true; }
+    if (ossShare.back()) return true;
     if (!$('talk').hidden) return true; // A call ends by its button only.
     if (!$('calls').hidden) { leaveCalls(); return true; }
     // On the home screen of that phone there is nothing to go back from: the game says so, and we leave.

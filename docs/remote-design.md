@@ -57,13 +57,34 @@ only, no chats.
   linked with the game, it knocks: a request signed with the paired key, good for 25 s. The game does not lend it during a call of
   its own.
 - Where it is allowed, there is a button to call beside the game on the first page and over the phone's screen.
+- The list of friends says who is online. While the game is linked, the app asks for it every 5 s (`friends`) and the game answers when
+  something changed (`there`). While the app has the line itself, it connects to one friend after the other and sees who
+  answers, again after 30 s. That needs OSS Phone 0.9.0 in the game; with an older one the list shows it only in the second case.
 - A call the game is in can be ended from the app too (`hangup`).
-- Only contacts can call it, and only while the app is open. Messages that arrive are not acknowledged, so they still
+- Only friends can call it, and only while the app is open. Everybody else gets no connection at all. Messages that arrive are not acknowledged, so they still
   reach the game later.
 - A phone that is removed, or the switch turned off, makes a new key, signed by the old one. Friends take it over the next
   time they are linked with the game; until then a lost phone could still call them.
 - There is no server in between here, except a TURN server of the player's own: OSS Link serves players who are in the game.
 - `remote/web/comms.js` is the file of OSS Phone, unchanged: copy it again when it changes there.
+
+## The real phone's screen in the game
+Asked for on 2026-12-31: the other way round, only the screen and control of it. Android only; nothing else of the phone goes over.
+
+- The owner starts it in the app (`Show my screen in the game`) and Android asks each time. A notification with Stop stays
+  meanwhile. It ends with Stop, when the game is left or removes the phone, and 90 s after the line is gone.
+- `ShareService` films (MediaProjection, VP8 by MediaCodec, longer side up to 1280) and hands each picture to the page, which
+  sends it over a data channel of its own (`mine`, in the same parts as `screen`). Nothing is filmed unless the page in the
+  game is open (`watch`). If the way is full, pictures are left out until the next whole one, and the bit rate goes down.
+- `HandService` is an accessibility service, off until the owner switches it on in the settings of Android. It touches by
+  `dispatchGesture`, presses Back, Home and Recents, and writes into the focused field (Android 13: as a keyboard does). It asks
+  for no events and does nothing unless the screen is shared. For an app that did not come from a store Android 13 and later
+  first want "Allow restricted settings" on its info page.
+- Messages: the game says `can` (it knows this), `watch`, `whole` (a whole picture, please), `hand` (d, m, u, w, key, text); the app
+  says `share` (on, and whether touches are allowed), `see` (whether anybody looks at the game's screen there), `write` (a text field
+  is open). An older app or game ignores them.
+- Whoever takes over the PC can control the phone while it is shared. Protected apps (banks) stay black.
+- Status: both halves were joined in a browser with real video; the Android part compiles and was never run on a phone.
 
 ## Approaches
 1. Send the picture of the screen (chosen): every app of the phone works at once and looks the same.
