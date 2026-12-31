@@ -32,6 +32,7 @@
   <div id="wait"><div id="waitsays"></div><button id="leave"></button></div>
   <div id="bar" hidden><div id="live" hidden></div><button id="mic"></button><button id="cam"></button><button id="flip" hidden></button><button id="over" class="red"></button></div>
   <button id="dial" hidden></button>
+  <button id="mirror" hidden></button>
   <button id="keys" hidden aria-label="Keyboard">⌨</button>
   <textarea id="type" autocomplete="off" autocapitalize="sentences" rows="1"></textarea>
 </section>
@@ -43,6 +44,17 @@
   <div id="people"></div>
   <button id="callback"></button>
 </section>
+<section id="share" hidden>
+  <h1 id="sharetitle"></h1>
+  <p id="sharewhat"></p>
+  <button id="sharego" class="main"></button>
+  <button id="sharestop" class="red" hidden></button>
+  <p id="sharehand"></p>
+  <button id="allow"></button>
+  <p id="grey"></p>
+  <button id="info"></button>
+  <button id="shareback"></button>
+</section>
 <section id="talk" hidden>
   <video id="remote" autoplay playsinline muted></video>
   <video id="mine" autoplay playsinline muted hidden></video>
@@ -52,6 +64,7 @@
 </section>
 <script src="comms.js"></script>
 <script src="calls.js"></script>
+<script src="share.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

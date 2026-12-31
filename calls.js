@@ -55,6 +55,7 @@
     } else return; // Messages are not acknowledged, so they arrive in the game later.
     if (s.key && s.ok && !s.verified && sessions.get(id) === s) {
       s.verified = true;
+      found(id, true);
       if (c.key !== s.key) { c.key = s.key; events({ t: 'save', me }); }
       pp.verified(id, true, s.bound);
     }
@@ -62,17 +63,57 @@
 
   function call(o) { state = o; events({ t: 'call', ...o }); }
 
+  // ------------------------------------------------------------ who is online
+
+  // Whoever is there answers when we connect. One after the other, while the list is on the screen and nobody is talking.
+  const there = new Map();  // name on the network -> true or false
+  const lookedAt = new Map();
+  let looking = null;
+  const STEP_MS = 400;
+  const AGAIN_MS = 30000;
+  const ANSWER_MS = 8000;
+
+  function found(id, yes) {
+    if (!contact(id) || there.get(id) === yes) return;
+    there.set(id, yes);
+    events({ t: 'there' });
+  }
+  function forgetThere() {
+    lookedAt.clear();
+    if (!there.size) return;
+    there.clear();
+    events({ t: 'there' });
+  }
+  function look() {
+    if (!on || net !== 'online' || state.s !== 'idle' || document.hidden) return;
+    const now = performance.now();
+    for (const [id, at] of lookedAt) if (now - at > ANSWER_MS && !(sessions.get(id) || {}).verified) found(id, false);
+    const next = me.contacts.find((c) => !(sessions.get(c.id) || {}).verified && !(now - lookedAt.get(c.id) < AGAIN_MS));
+    if (!next) return;
+    lookedAt.set(next.id, now);
+    pp.open(next.id);
+  }
+
   window.ppLocal = (o) => {
     if (!on) return;
     switch (o.t) {
-      case 'status': net = o.s; events({ t: 'net', s: o.s }); break;
+      case 'status':
+        // Without a line of our own we know nothing of the others.
+        if (net === 'online' && o.s !== 'online') forgetThere();
+        net = o.s;
+        events({ t: 'net', s: o.s });
+        break;
+      case 'unavailable': found(o.peer, false); break;
       case 'open': {
         const s = { nonce: nonce(), mine: o.mine || '', theirs: o.theirs || '', verified: false };
         sessions.set(o.peer, s);
-        pp.send(o.peer, { k: 'hello', pub: me.pub, nonce: s.nonce, name: me.name, ...(me.was && { was: me.was }), ...(me.account && { account: me.account }) });
+        pp.send(o.peer, { k: 'hello', pub: me.pub, nonce: s.nonce, name: me.name, friend: 'yes', ...(me.was && { was: me.was }), ...(me.account && { account: me.account }) });
         break;
       }
-      case 'closed': sessions.delete(o.peer); break;
+      case 'closed':
+        if ((sessions.get(o.peer) || {}).verified) found(o.peer, false);
+        sessions.delete(o.peer);
+        break;
       case 'data': {
         // One after the other: a proof must not be looked at before the greeting it belongs to.
         const s = sessions.get(o.peer);
@@ -95,6 +136,14 @@
     state: () => state,
     on: () => on,
     online: () => on && net === 'online',
+    /** true, false, or undefined while nobody knows. */
+    there: (id) => there.get(id),
+    /** The list of friends is on the screen, or no longer. */
+    watch(yes) {
+      if (!!looking === !!yes) return;
+      clearInterval(looking);
+      looking = yes ? setInterval(look, STEP_MS) : null;
+    },
     async start(who) {
       if (on && me === who) return;
       this.stop();
@@ -102,7 +151,8 @@
       me = who;
       key = k;
       on = true;
-      pp.start({ id: me.id, hosts: me.hosts, iceServers: [...me.iceServers], volume: 1 });
+      // Only they get an answer from us, and so our address.
+      pp.start({ id: me.id, hosts: me.hosts, iceServers: [...me.iceServers], volume: 1, friends: me.contacts.map((c) => c.id) });
       pp.quality(720, 1280, 1800000);
     },
     stop() {
@@ -112,6 +162,7 @@
       net = '';
       key = null;
       sessions.clear();
+      forgetThere();
       state = { s: 'idle' };
     },
     call(id, video) { call({ s: 'outgoing', id, name: contact(id).name, video }); pp.call(id, video); },
